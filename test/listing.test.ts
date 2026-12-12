@@ -30,6 +30,17 @@ test('Claude Code plugin: version follows package.json, and its skill is the pac
   assert.equal(copy, fs.readFileSync(path.join(root, 'skill', pkg.name, 'SKILL.md'), 'utf8'), `${dir}/skills/${pkg.name}/SKILL.md differs from skill/${pkg.name}/SKILL.md`);
 });
 
+test('Agent Plugins manifest (Copilot marketplace): version and name follow package.json', () => {
+  // GitHub Copilot's plugin marketplace reads plugin.json at the plugin root (Agent Plugins
+  // v1.0.0), not .claude-plugin/; its review checks that this version matches the submitted
+  // one, so a release that left it behind would fail the next listing update.
+  const pkg = json('package.json');
+  const manifest = json(`plugins/${pkg.name}/plugin.json`);
+  assert.equal(manifest.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
+  assert.equal(manifest.name, pkg.name);
+  assert.equal(manifest.version, pkg.version);
+});
+
 test('pre-commit hook list: runs the precommit command once per commit, without file names', () => {
   const text = fs.readFileSync(path.join(root, '.pre-commit-hooks.yaml'), 'utf8');
   // `keyless-agent precommit` reads the staged files from the index itself; file names
