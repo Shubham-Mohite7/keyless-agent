@@ -482,9 +482,11 @@ export interface RestoreResult {
 
 /** Put a backup back, file by file; one file that fails does not stop the others. */
 export function restoreBackup(home: string, id: string, backupKey: Buffer, force = false, onResult?: (r: RestoreResult) => void): RestoreResult[] {
-  if (!/^[A-Za-z0-9-]+$/.test(id)) throw new Error('bad backup id');
+  if (!/^[A-Za-z0-9-]+$/.test(id)) throw new Error(`bad backup id "${id}"; list them with keyless-agent backups`);
   const dir = path.join(backupsDir(home), id);
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as Manifest;
+  const manifestPath = path.join(dir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) throw new Error(`no backup named ${id}; list them with keyless-agent backups`);
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
   const out: RestoreResult[] = [];
   for (const f of manifest.files) {
     let r: RestoreResult;

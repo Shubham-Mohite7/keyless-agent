@@ -382,3 +382,34 @@ test('retired values: the guard names the current variable or says the key is go
   const text = fs.readFileSync(f, 'utf8');
   assert.ok(text.includes(ph) && !text.includes(old), 'the live placeholder');
 });
+
+test('check rejects a malformed URL with exit 64 and keeps valid URL checks unchanged', async () => {
+  const home = path.join(tempDir('check-url'), 'v');
+  const env = baseEnv(home);
+  assert.equal((await runCli(['init'], env)).code, 0);
+
+  const bad = await runCli(['check', 'not-a-url'], env);
+  assert.equal(bad.code, 64);
+  assert.match(bad.stderr, /not-a-url/);
+  assert.match(bad.stderr, /https:\/\/api\.example\.com\/v1\/models/);
+
+  const valid = await runCli(['check', 'https://api.example.com/v1/models'], env);
+  assert.equal(valid.code, 0, valid.stderr);
+  assert.match(valid.stdout, /No secret is scoped to api\.example\.com/);
+});
+
+test('restore with an unknown backup ID exits 1 cleanly without ENOENT', async () => {
+  const home = path.join(tempDir('restore-missing'), 'v');
+  const env = baseEnv(home);
+  assert.equal((await runCli(['init'], env)).code, 0);
+
+  const missing = await runCli(['restore', 'nope'], env);
+  assert.equal(missing.code, 1);
+  assert.doesNotMatch(missing.stderr, /ENOENT/);
+  assert.match(missing.stderr, /no backup named nope; list them with keyless-agent backups/);
+
+  const badId = await runCli(['restore', 'bad!id'], env);
+  assert.equal(badId.code, 1);
+  assert.doesNotMatch(badId.stderr, /ENOENT/);
+  assert.match(badId.stderr, /keyless-agent backups/);
+});

@@ -534,7 +534,12 @@ async function main(argv: string[]): Promise<number> {
 
     case 'check': {
       if (!sub) fail('usage: keyless-agent check URL [--agent NAME]');
-      const url = new URL(sub);
+      let url: URL;
+      try {
+        url = new URL(sub);
+      } catch {
+        fail(`"${sub}" is not a valid URL (for example https://api.example.com/v1/models)`);
+      }
       if (url.protocol !== 'https:') {
         console.log('Only https URLs get secrets; this one goes out unchanged.');
         return 0;
