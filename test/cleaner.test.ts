@@ -152,7 +152,7 @@ test('scan covers Claude Code tool results and macOS Terminal per-session histor
   fs.writeFileSync(path.join(tr, 'toolu_01.txt'), `GITHUB_TOKEN=${fakeGithubToken()}\n`);
   fs.mkdirSync(path.join(home, '.zsh_sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, '.zsh_sessions', 'A1B2.history'), `git push https://${fakeGithubToken()}@github.com/a/b\n`);
-  const reports = await scanTargets(await discoverTargets({ home, sources: [], projectProviders: [] }), createDetector());
+  const reports = await scanTargets(await discoverTargets({ home, env: {}, sources: [], projectProviders: [] }), createDetector());
   const hit = reports.filter((r) => r.findings.length > 0).map((r) => path.basename(r.path)).sort();
   assert.deepEqual(hit, ['A1B2.history', 'toolu_01.txt']);
 });
@@ -167,8 +167,8 @@ test('clean follows ~/.claude when it is a link to a folder outside home', async
   const token = fakeGithubToken();
   const file = path.join(elsewhere, 'projects', 'p', 's.jsonl');
   fs.writeFileSync(file, `${JSON.stringify({ command: `git push https://${token}@github.com/a/b` })}\n`);
-  const targets = await discoverTargets({ home, projectProviders: [] });
-  const r = cleanFiles(targets.filter((t) => t.path.endsWith('s.jsonl')), opts(path.join(root, 'v')));
+  const targets = await discoverTargets({ home, env: {}, projectProviders: [] });
+  const r = cleanFiles(targets.filter((t) => t.path === path.join(home, '.claude', 'projects', 'p', 's.jsonl')), opts(path.join(root, 'v')));
   assert.ok(r.backupId, JSON.stringify(r.results));
   assert.ok(!fs.readFileSync(file, 'utf8').includes(token));
 });
@@ -193,7 +193,7 @@ test('scan also reads ~/.config locations under XDG_CONFIG_HOME', async () => {
   fs.mkdirSync(path.join(xdg, 'Claude'), { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(xdg, 'Claude', 'claude_desktop_config.json'), JSON.stringify({ mcpServers: { x: { env: { GITHUB_TOKEN: fakeGithubToken() } } } }));
-  const targets = await discoverTargets({ home, sources: [], projectProviders: [], xdgConfigHome: xdg });
+  const targets = await discoverTargets({ home, env: {}, sources: [], projectProviders: [], xdgConfigHome: xdg });
   assert.ok(targets.some((t) => t.path === path.join(xdg, 'Claude', 'claude_desktop_config.json')));
 });
 

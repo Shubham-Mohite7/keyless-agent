@@ -18,6 +18,10 @@
 //  - a text file (JSONL or JSON transcript): scanned as text;
 //  - a session folder (OpenHands, Mistral Vibe, Cline and Roo task folders): every
 //    file in it is scanned as text;
+//  - Kimi Code and Kimi CLI: the folder holding the session file (context.jsonl
+//    and the rest sit beside wire.jsonl);
+//  - OpenCode and Kilo legacy JSON storage: all of `storage/` under each data folder
+//    (messages and parts live apart from the session file);
 //  - Copilot CLI's folder layout (`session-state/<id>/events.jsonl`): the whole
 //    session folder, because its `files/`, `checkpoints/` and
 //    `rewind-file-snapshots/` keep copies of files the agent touched;
@@ -26,6 +30,8 @@
 //    is not text: replacing a value with a placeholder of another length would
 //    corrupt it, and a finding has no line to point at. Its sessions are still
 //    read through the library for files the agent wrote.
+// Every location is read twice: where the agent's variable points, and the
+// default folder under home, so files left in the default folder are not missed.
 // A few text files the library does not treat as sessions are kept as before:
 // every `*.jsonl` under each Claude Code config folder's `projects/` (subagent
 // journals and anything a later release adds) and Codex's `history.jsonl`.
@@ -193,6 +199,8 @@ function isDir(p: string): boolean {
 /** The files to scan for one session. */
 function filesOf(ref: SessionRef): string[] {
   if (ref.agent === 'copilot-cli' && path.basename(ref.file) === 'events.jsonl') return walkFiles(path.dirname(ref.file), () => true);
+  // Kimi keeps context.jsonl and other files beside wire.jsonl in the session folder.
+  if (ref.agent === 'kimi-code' && !isDir(ref.file)) return walkFiles(path.dirname(ref.file), () => true);
   if (isDir(ref.file)) return walkFiles(ref.file, () => true);
   return [ref.file];
 }
@@ -208,22 +216,46 @@ export function sessionTrailSource(agents?: readonly AgentId[]): TranscriptSourc
     agent: agents?.length === 1 ? agents[0]! : 'agents',
     async discover(home, env = process.env) {
       const out: TranscriptEntry[] = [];
-      const opts = agents ? { home, env, agents } : { home, env };
-      for await (const ref of findSessions(opts)) {
-        // The session rides on one entry only (its own file, else the folder's first
-        // file), so its written paths are read once. A database holding many sessions
-        // gives one entry per session for the same path.
-        const files = filesOf(ref);
-        const owner = files.includes(ref.file) ? ref.file : files[0];
-        for (const f of files) out.push(f === owner ? { path: f, agent: ref.agent, session: ref } : { path: f, agent: ref.agent });
+      // Two passes: the folders the agents' variables name, and the default folders
+      // under home. A variable replaces the default for the agent, but files left in
+      // the default folder (from before the variable was set, or from a session that
+      // ran without it) still hold whatever leaked into them.
+      const seen = new Set<string>();
+      for (const passEnv of [env, {}]) {
+        const opts = agents ? { home, env: passEnv, agents } : { home, env: passEnv };
+        for await (const ref of findSessions(opts)) {
+          const key = `${ref.agent}\0${ref.file}\0${ref.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          // The session rides on one entry only (its own file, else the folder's first
+          // file), so its written paths are read once. A database holding many sessions
+          // gives one entry per session for the same path.
+          const files = filesOf(ref);
+          const owner = files.includes(ref.file) ? ref.file : files[0];
+          for (const f of files) out.push(f === owner ? { path: f, agent: ref.agent, session: ref } : { path: f, agent: ref.agent });
+        }
       }
       // Text the library does not list as sessions, scanned as before.
+      const both = <T>(f: (e: Env) => T[]) => [...new Set([...f(env), ...f({})])];
       if (wants('claude-code')) {
-        for (const dir of claudeDirs({ home, env })) for (const f of walkFiles(path.join(dir, 'projects'), jsonl)) out.push({ path: f, agent: 'claude-code' });
+        for (const dir of both((e) => claudeDirs({ home, env: e }))) for (const f of walkFiles(path.join(dir, 'projects'), jsonl)) out.push({ path: f, agent: 'claude-code' });
       }
       if (wants('codex')) {
-        const history = path.join(codexHome({ home, env }), 'history.jsonl');
-        if (fs.existsSync(history)) out.push({ path: history, agent: 'codex' });
+        for (const dir of both((e) => [codexHome({ home, env: e })])) {
+          const history = path.join(dir, 'history.jsonl');
+          if (fs.existsSync(history)) out.push({ path: history, agent: 'codex' });
+        }
+      }
+      // OpenCode and Kilo legacy JSON storage: the library's session ref is the small
+      // session file; the messages and parts sit in storage/message and storage/part,
+      // and files left behind after a move to the database are not listed at all.
+      for (const agent of ['opencode', 'kilo'] as const) {
+        if (!wants(agent)) continue;
+        const dirs = both((e) => {
+          const xdg = e.XDG_DATA_HOME;
+          return [path.join(home, '.local', 'share', agent), ...(xdg && path.isAbsolute(xdg) ? [path.join(xdg, agent)] : [])];
+        });
+        for (const dir of dirs) for (const f of walkFiles(path.join(dir, 'storage'), () => true)) out.push({ path: f, agent });
       }
       return out;
     },

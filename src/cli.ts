@@ -317,13 +317,28 @@ function tailCount(v: string | undefined): number {
   return Number(v);
 }
 
+/** True for a file that starts with the SQLite header. */
+function isSqlite(file: string): boolean {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(16);
+      return fs.readSync(fd, buf, 0, 16, 0) === 16 && buf.toString('latin1') === 'SQLite format 3\0';
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
 function printReports(reports: FileReport[], details: boolean): void {
   const s = summarize(reports);
   const mb = (s.bytes / 1e6).toFixed(1);
   console.log(`Scanned ${s.files} files (${mb} MB): ${s.findings} findings (${s.high} high, ${s.medium} medium, ${s.vault} vault values) in ${s.filesWithFindings} files.`);
   if (s.binary > 0) {
     // Agent session databases (SQLite) are listed as transcripts; say how many of the skipped files they are.
-    const dbs = reports.filter((r) => r.skipped === 'binary' && r.kind === 'transcript').length;
+    const dbs = reports.filter((r) => r.skipped === 'binary' && r.kind === 'transcript' && isSqlite(r.path)).length;
     console.log(`Skipped ${s.binary} binary files${dbs > 0 ? `, ${dbs} of them agent session databases` : ''} (scan and clean read text only).`);
   }
   if (s.findings > 0) {

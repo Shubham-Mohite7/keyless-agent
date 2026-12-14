@@ -275,3 +275,51 @@ test('the CLI scan labels a Copilot CLI transcript leak', async () => {
   assert.match(r.stdout, /events\.jsonl \(copilot-cli transcript\)/, r.stdout + r.stderr);
   assert.ok(!r.stdout.includes(key));
 });
+
+test('with CLAUDE_CONFIG_DIR and CODEX_HOME set, transcripts left in ~/.claude and ~/.codex are still scanned', async () => {
+  const root = tempDir('tx-both');
+  const home = path.join(root, 'home');
+  const cf = claudeFixture(home, path.join(root, 'p'));
+  const xf = codexFixture(home, path.join(root, 'p'), path.join(root, 'o'));
+  fs.writeFileSync(path.join(home, '.codex', 'history.jsonl'), '{"text":"hi"}\n');
+  const env = { CLAUDE_CONFIG_DIR: path.join(root, 'claude-elsewhere'), CODEX_HOME: path.join(root, 'codex-elsewhere') };
+  const targets = await discoverTargets({ home, env, projectProviders: [] });
+  const paths = new Set(targets.map((t) => t.path));
+  for (const f of [cf, xf, path.join(home, '.codex', 'history.jsonl')]) assert.ok(paths.has(f), f);
+  // Their written .env files too (the Claude fixture's project/.env).
+  fs.mkdirSync(path.join(root, 'p'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'p', '.env'), 'A=1\n');
+  const again = await discoverTargets({ home, env, projectProviders: [] });
+  assert.ok(again.some((t) => t.path === path.join(root, 'p', '.env') && t.why === '.env written by claude-code'));
+});
+
+test('OpenCode legacy storage and Kimi CLI session folders are scanned whole', async () => {
+  const root = tempDir('tx-split');
+  const home = path.join(root, 'home');
+  const token = fakeGithubToken();
+  const storage = path.join(home, '.local', 'share', 'opencode', 'storage');
+  fs.mkdirSync(path.join(storage, 'session', 'proj'), { recursive: true });
+  fs.writeFileSync(path.join(storage, 'session', 'proj', 'ses_1.json'), JSON.stringify({ id: 'ses_1', title: 't', time: { created: 1795000000000 } }));
+  const part = path.join(storage, 'part', 'msg_1', 'prt_1.json');
+  fs.mkdirSync(path.dirname(part), { recursive: true });
+  fs.writeFileSync(part, JSON.stringify({ id: 'prt_1', type: 'text', text: `push with ${token}` }));
+  const kimiDir = path.join(home, '.kimi', 'sessions', '0123456789abcdef0123456789abcdef', 'sid-1');
+  fs.mkdirSync(kimiDir, { recursive: true });
+  fs.writeFileSync(path.join(kimiDir, 'wire.jsonl'), '{"timestamp":1795000000,"message":{"type":"TurnBegin","payload":{"user_input":"hi"}}}\n');
+  const context = path.join(kimiDir, 'context.jsonl');
+  fs.writeFileSync(context, JSON.stringify({ role: 'user', content: `token ${token}` }) + '\n');
+  const targets = await discoverTargets({ home, env: {}, projectProviders: [] });
+  const reports = await scanTargets(targets, createDetector());
+  for (const f of [part, context]) assert.ok(reports.find((r) => r.path === f)?.findings.some((x) => x.rule === 'github-token'), f);
+});
+
+test('the scan summary counts only SQLite files as agent session databases', async () => {
+  const root = tempDir('tx-png');
+  const home = path.join(root, 'home');
+  copilotFixture(path.join(home, '.copilot'), path.join(root, 'project'), fakeOpenAiKey());
+  const png = path.join(home, '.copilot', 'session-state', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'files', 'shot.png');
+  fs.mkdirSync(path.dirname(png), { recursive: true });
+  fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]));
+  const r = await runCli(['scan'], baseEnv(path.join(root, 'v'), { KEYLESS_AGENT_USER_HOME: home }));
+  assert.match(r.stdout, /Skipped 1 binary files \(scan and clean read text only\)/, r.stdout);
+});

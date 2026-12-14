@@ -14,8 +14,8 @@ the minor version (0.1 to 0.2) and is listed under "Breaking"; fixes bump the pa
   folder's snapshots; #17), Gemini CLI, Qwen Code, OpenCode, Kilo, Cline, Roo Code, Continue,
   Goose, Cursor, Kimi Code, Crush, Pi, OpenHands and Mistral Vibe.
 - Transcripts are found where each agent's own location variable puts them
-  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the others); `TargetOptions.env`
-  sets the environment they are read from.
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the others) and in the default
+  folders under home; `TargetOptions.env` sets the environment the variables are read from.
 - `.env` files an agent wrote are found from the write and edit tool calls of every agent
   above, database sessions included.
 - Session databases (SQLite) are listed and skipped as binary; the scan summary says how

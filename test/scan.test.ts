@@ -128,7 +128,7 @@ test('scan finds every planted leak; clean swaps vault values for placeholders; 
   const known = vault.openSecrets().map((s) => ({ name: s.name, value: s.value, placeholder: s.placeholder }));
   const detector = createDetector({ known });
 
-  const targets = await discoverTargets({ home, exclude: [vhome] });
+  const targets = await discoverTargets({ home, env: {}, exclude: [vhome] });
   const kinds = new Set(targets.map((t) => t.kind));
   for (const k of ['settings', 'config', 'transcript', 'history', 'env']) assert.ok(kinds.has(k as never), `no ${k} target`);
   const reports = await scanTargets(targets, detector);
@@ -207,7 +207,7 @@ test('locations are pluggable: a new client config is one entry', async () => {
     { id: 'newagent.mcp', agent: 'newagent', kind: 'config', why: 'New agent MCP', paths: ['.newagent/mcp.json'] },
     { id: 'newagent.logs', agent: 'newagent', kind: 'log', why: 'New agent logs', paths: ['.newagent/logs/**'], match: /\.log$/ },
   ];
-  const targets = await discoverTargets({ home: root, homeLocations: [...HOME_LOCATIONS, ...extra], sources: [], projectProviders: [] });
+  const targets = await discoverTargets({ home: root, env: {}, homeLocations: [...HOME_LOCATIONS, ...extra], sources: [], projectProviders: [] });
   assert.deepEqual(targets.map((t) => path.relative(root, t.path)).sort(), ['.newagent/logs/a.log', '.newagent/mcp.json']);
 });
 
@@ -295,7 +295,7 @@ test('clean does not follow a project file linked outside its project (a cloned 
   const original = `//registry.npmjs.org/:_authToken=${token}\n`;
   fs.writeFileSync(npmrc, original);
   fs.symlinkSync(npmrc, path.join(repo, 'CLAUDE.md'));
-  const targets = await discoverTargets({ home, defaults: false, roots: [repo] });
+  const targets = await discoverTargets({ home, env: {}, defaults: false, roots: [repo] });
   const t = targets.find((x) => x.path === path.join(repo, 'CLAUDE.md'));
   assert.ok(t, 'the linked file is still scanned');
   const r = cleanFiles([t], {
