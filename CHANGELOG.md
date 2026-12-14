@@ -4,7 +4,7 @@ All notable changes to keyless-agent are listed here. While the version is 0.x, 
 change that breaks the command line, the library API or a file format on disk bumps
 the minor version (0.1 to 0.2) and is listed under "Breaking"; fixes bump the patch.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-14)
 
 ### Added
 
