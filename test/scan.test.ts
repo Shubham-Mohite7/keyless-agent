@@ -8,7 +8,7 @@ import { createDetector, looksSecret } from '../src/scan/detectors.ts';
 import { discoverTargets, HOME_LOCATIONS, type LeakLocation } from '../src/scan/targets.ts';
 import { scanTargets, summarize } from '../src/scan/scanner.ts';
 import { cleanFiles, restoreBackup } from '../src/scan/clean.ts';
-import { claudeCode, codex } from '../src/scan/transcripts.ts';
+import { claudeCode, codex, type TranscriptEntry } from '../src/scan/transcripts.ts';
 import { Vault } from '../src/vault/store.ts';
 import { fakeGithubToken, fakeOpenAiKey, randomAlnum, tempDir } from './helpers.ts';
 
@@ -102,14 +102,17 @@ function writeFixtureHome(root: string, secret: string, pw: string): string {
 test('transcript readers find files the agent wrote', async () => {
   const root = tempDir('tx');
   const home = writeFixtureHome(root, fakeOpenAiKey(), `Zq${randomAlnum(14)}9`);
-  const claudeFiles = await claudeCode.discover(home);
+  // Each source lists its sessions (with the session attached) and, for Claude Code,
+  // every JSONL under projects/ again as scan-only entries.
+  const claudeFiles = (await claudeCode.discover(home, {})).filter((e) => typeof e !== 'string' && e.session) as TranscriptEntry[];
   assert.equal(claudeFiles.length, 1);
   const written: string[] = [];
-  for await (const p of claudeCode.writtenPaths(claudeFiles[0] ?? '')) written.push(p);
+  for await (const p of claudeCode.writtenPaths(claudeFiles[0]!.path, claudeFiles[0])) written.push(p);
   assert.deepEqual(written, [path.join(root, 'project', '.env')]);
-  const codexFiles = await codex.discover(home);
+  const codexFiles = (await codex.discover(home, {})).filter((e) => typeof e !== 'string' && e.session) as TranscriptEntry[];
+  assert.equal(codexFiles.length, 1);
   const cw: string[] = [];
-  for await (const p of codex.writtenPaths(codexFiles[0] ?? '')) cw.push(p);
+  for await (const p of codex.writtenPaths(codexFiles[0]!.path, codexFiles[0])) cw.push(p);
   assert.deepEqual(cw, [path.join(root, 'project', '.env.local')]);
 });
 
@@ -125,7 +128,7 @@ test('scan finds every planted leak; clean swaps vault values for placeholders; 
   const known = vault.openSecrets().map((s) => ({ name: s.name, value: s.value, placeholder: s.placeholder }));
   const detector = createDetector({ known });
 
-  const targets = await discoverTargets({ home, exclude: [vhome] });
+  const targets = await discoverTargets({ home, env: {}, exclude: [vhome] });
   const kinds = new Set(targets.map((t) => t.kind));
   for (const k of ['settings', 'config', 'transcript', 'history', 'env']) assert.ok(kinds.has(k as never), `no ${k} target`);
   const reports = await scanTargets(targets, detector);
@@ -204,7 +207,7 @@ test('locations are pluggable: a new client config is one entry', async () => {
     { id: 'newagent.mcp', agent: 'newagent', kind: 'config', why: 'New agent MCP', paths: ['.newagent/mcp.json'] },
     { id: 'newagent.logs', agent: 'newagent', kind: 'log', why: 'New agent logs', paths: ['.newagent/logs/**'], match: /\.log$/ },
   ];
-  const targets = await discoverTargets({ home: root, homeLocations: [...HOME_LOCATIONS, ...extra], sources: [], projectProviders: [] });
+  const targets = await discoverTargets({ home: root, env: {}, homeLocations: [...HOME_LOCATIONS, ...extra], sources: [], projectProviders: [] });
   assert.deepEqual(targets.map((t) => path.relative(root, t.path)).sort(), ['.newagent/logs/a.log', '.newagent/mcp.json']);
 });
 
@@ -292,7 +295,7 @@ test('clean does not follow a project file linked outside its project (a cloned 
   const original = `//registry.npmjs.org/:_authToken=${token}\n`;
   fs.writeFileSync(npmrc, original);
   fs.symlinkSync(npmrc, path.join(repo, 'CLAUDE.md'));
-  const targets = await discoverTargets({ home, defaults: false, roots: [repo] });
+  const targets = await discoverTargets({ home, env: {}, defaults: false, roots: [repo] });
   const t = targets.find((x) => x.path === path.join(repo, 'CLAUDE.md'));
   assert.ok(t, 'the linked file is still scanned');
   const r = cleanFiles([t], {

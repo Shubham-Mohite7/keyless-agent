@@ -6,6 +6,6 @@ export {
   discoverTargets, HOME_LOCATIONS, PROJECT_LOCATIONS, DEFAULT_PROJECT_PROVIDERS,
   type Target, type TargetOptions, type FileKind, type LeakLocation, type ProjectDirProvider,
 } from './scan/targets.ts';
-export { claudeCode, codex, defaultSources, type TranscriptSource } from './scan/transcripts.ts';
+export { claudeCode, codex, allAgents, defaultSources, sessionTrailSource, WRITE_TOOLS, type TranscriptSource, type TranscriptEntry, type Env } from './scan/transcripts.ts';
 export { scanTargets, scanFile, summarize, type FileReport, type Finding, type ScanSummary } from './scan/scanner.ts';
 export { Vault, type OpenSecret, type SecretRecord, type AgentRecord } from './vault/store.ts';

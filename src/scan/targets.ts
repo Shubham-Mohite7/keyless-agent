@@ -4,12 +4,13 @@
 // HOME_LOCATIONS (under the user's home) or PROJECT_LOCATIONS (inside every
 // project an agent has worked in). Adding a client's MCP config, permission
 // cache or log is one entry; callers can also pass their own lists.
-// Transcript stores come from TranscriptSource readers (transcripts.ts), and
-// project folders from ProjectDirProvider functions.
+// Transcript stores come from TranscriptSource readers (transcripts.ts, every
+// agent agent-session-trail reads), and project folders from ProjectDirProvider
+// functions.
 import fs from 'node:fs';
 import path from 'node:path';
 import { isFile } from '../util/fsx.ts';
-import { defaultSources, walkFiles, type TranscriptSource } from './transcripts.ts';
+import { defaultSources, walkFiles, type Env, type TranscriptEntry, type TranscriptSource } from './transcripts.ts';
 
 export type FileKind = 'settings' | 'config' | 'transcript' | 'history' | 'env' | 'log' | 'other';
 
@@ -105,6 +106,8 @@ export interface TargetOptions {
   agentEnvFiles?: boolean;
   /** Where ~/.config lives (default $XDG_CONFIG_HOME). */
   xdgConfigHome?: string;
+  /** Environment the agents' own location variables (CODEX_HOME, COPILOT_HOME, ...) are read from (default process.env). */
+  env?: Env;
 }
 
 export const ENV_NAME = /^\.env(\..+)?$|\.env$/;
@@ -125,6 +128,17 @@ function withinFor(base: string, rel: string): string {
     /* not there */
   }
   return base;
+}
+
+/**
+ * The folder a transcript must stay inside for clean to follow a link: as for a home
+ * location when the file is under the home; otherwise (an agent folder moved with
+ * CODEX_HOME, COPILOT_HOME and the like) the file's own folder.
+ */
+function transcriptWithin(home: string, file: string): string {
+  const rel = path.relative(home, file);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return withinFor(home, rel.split(path.sep).join('/'));
+  return path.dirname(file);
 }
 
 export function expandLocation(base: string, loc: LeakLocation): Target[] {
@@ -169,7 +183,7 @@ export async function discoverTargets(opts: TargetOptions): Promise<Target[]> {
   const sources = opts.sources ?? defaultSources;
   const projectLocations = opts.projectLocations ?? PROJECT_LOCATIONS;
   const found: Target[] = [];
-  const transcripts: { file: string; source: TranscriptSource }[] = [];
+  const transcripts: { file: string; source: TranscriptSource; entry?: TranscriptEntry }[] = [];
   if (opts.defaults !== false) {
     for (const loc of opts.homeLocations ?? HOME_LOCATIONS) found.push(...expandLocation(home, loc));
     // Linux: XDG_CONFIG_HOME moves ~/.config. Locations under .config are also read there.
@@ -184,9 +198,12 @@ export async function discoverTargets(opts: TargetOptions): Promise<Target[]> {
       for (const dir of provider(home)) for (const loc of projectLocations) found.push(...expandLocation(dir, loc));
     }
     for (const source of sources) {
-      for (const file of await source.discover(home)) {
-        transcripts.push({ file, source });
-        found.push({ path: file, kind: 'transcript', why: `${source.agent} transcript`, within: withinFor(home, path.relative(home, file).split(path.sep).join('/')) });
+      for (const item of await source.discover(home, opts.env ?? process.env)) {
+        const entry = typeof item === 'string' ? undefined : item;
+        const file = entry?.path ?? (item as string);
+        const agent = entry?.agent ?? source.agent;
+        transcripts.push(entry ? { file, source, entry } : { file, source });
+        found.push({ path: file, kind: 'transcript', why: `${agent} transcript`, within: transcriptWithin(home, file) });
       }
     }
   }
@@ -200,10 +217,12 @@ export async function discoverTargets(opts: TargetOptions): Promise<Target[]> {
     }
   }
   if (opts.agentEnvFiles !== false) {
-    for (const { file, source } of transcripts) {
-      for await (const written of source.writtenPaths(file)) {
+    for (const { file, source, entry } of transcripts) {
+      if (entry && !entry.session) continue;
+      const agent = entry?.agent ?? source.agent;
+      for await (const written of source.writtenPaths(file, entry)) {
         const base = path.basename(written);
-        if (ENV_NAME.test(base) && !TEMPLATE.test(base) && isFile(written)) found.push({ path: written, kind: 'env', why: `.env written by ${source.agent}`, within: path.dirname(written) });
+        if (ENV_NAME.test(base) && !TEMPLATE.test(base) && isFile(written)) found.push({ path: written, kind: 'env', why: `.env written by ${agent}`, within: path.dirname(written) });
       }
     }
   }
