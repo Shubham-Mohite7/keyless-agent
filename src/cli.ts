@@ -27,6 +27,20 @@ import { ALL, RETIRED_DAYS, Vault, vaultFile, type SecretRecord } from './vault/
 // child; this covers any other process of the user. (--disable-sigusr1 needs Node 22.14.)
 process.on('SIGUSR1', () => {});
 
+// scan reads agent session databases (OpenCode, Goose, Crush and others) through
+// agent-session-trail, which uses node:sqlite. Node 22 prints "SQLite is an
+// experimental feature" to stderr the first time it loads, which reads like an error
+// from this tool. Only that one warning is dropped; every other warning still prints.
+{
+  const emit = process.emitWarning;
+  process.emitWarning = function (this: unknown, warning: string | Error, ...rest: unknown[]): void {
+    const type = warning instanceof Error ? warning.name : typeof rest[0] === 'string' ? rest[0] : (rest[0] as { type?: unknown } | undefined)?.type;
+    const message = warning instanceof Error ? warning.message : String(warning);
+    if (type === 'ExperimentalWarning' && /^SQLite\b/.test(message)) return;
+    (emit as (...args: unknown[]) => void).apply(process, [warning, ...rest]);
+  } as typeof process.emitWarning;
+}
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(HERE, '..');
 const VERSION = (JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
@@ -307,7 +321,11 @@ function printReports(reports: FileReport[], details: boolean): void {
   const s = summarize(reports);
   const mb = (s.bytes / 1e6).toFixed(1);
   console.log(`Scanned ${s.files} files (${mb} MB): ${s.findings} findings (${s.high} high, ${s.medium} medium, ${s.vault} vault values) in ${s.filesWithFindings} files.`);
-  if (s.binary > 0) console.log(`Skipped ${s.binary} binary files (scan and clean read text only).`);
+  if (s.binary > 0) {
+    // Agent session databases (SQLite) are listed as transcripts; say how many of the skipped files they are.
+    const dbs = reports.filter((r) => r.skipped === 'binary' && r.kind === 'transcript').length;
+    console.log(`Skipped ${s.binary} binary files${dbs > 0 ? `, ${dbs} of them agent session databases` : ''} (scan and clean read text only).`);
+  }
   if (s.findings > 0) {
     console.log('By rule: ' + Object.entries(s.byRule).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}`).join(', '));
     console.log('By kind: ' + Object.entries(s.byKind).filter(([, k]) => k.findings > 0).map(([k, v]) => `${k} ${v.findings} in ${v.files} files`).join(', '));

@@ -8,7 +8,7 @@ import { createDetector, looksSecret } from '../src/scan/detectors.ts';
 import { discoverTargets, HOME_LOCATIONS, type LeakLocation } from '../src/scan/targets.ts';
 import { scanTargets, summarize } from '../src/scan/scanner.ts';
 import { cleanFiles, restoreBackup } from '../src/scan/clean.ts';
-import { claudeCode, codex } from '../src/scan/transcripts.ts';
+import { claudeCode, codex, type TranscriptEntry } from '../src/scan/transcripts.ts';
 import { Vault } from '../src/vault/store.ts';
 import { fakeGithubToken, fakeOpenAiKey, randomAlnum, tempDir } from './helpers.ts';
 
@@ -102,14 +102,17 @@ function writeFixtureHome(root: string, secret: string, pw: string): string {
 test('transcript readers find files the agent wrote', async () => {
   const root = tempDir('tx');
   const home = writeFixtureHome(root, fakeOpenAiKey(), `Zq${randomAlnum(14)}9`);
-  const claudeFiles = await claudeCode.discover(home);
+  // Each source lists its sessions (with the session attached) and, for Claude Code,
+  // every JSONL under projects/ again as scan-only entries.
+  const claudeFiles = (await claudeCode.discover(home, {})).filter((e) => typeof e !== 'string' && e.session) as TranscriptEntry[];
   assert.equal(claudeFiles.length, 1);
   const written: string[] = [];
-  for await (const p of claudeCode.writtenPaths(claudeFiles[0] ?? '')) written.push(p);
+  for await (const p of claudeCode.writtenPaths(claudeFiles[0]!.path, claudeFiles[0])) written.push(p);
   assert.deepEqual(written, [path.join(root, 'project', '.env')]);
-  const codexFiles = await codex.discover(home);
+  const codexFiles = (await codex.discover(home, {})).filter((e) => typeof e !== 'string' && e.session) as TranscriptEntry[];
+  assert.equal(codexFiles.length, 1);
   const cw: string[] = [];
-  for await (const p of codex.writtenPaths(codexFiles[0] ?? '')) cw.push(p);
+  for await (const p of codex.writtenPaths(codexFiles[0]!.path, codexFiles[0])) cw.push(p);
   assert.deepEqual(cw, [path.join(root, 'project', '.env.local')]);
 });
 

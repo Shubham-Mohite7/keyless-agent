@@ -4,6 +4,37 @@ All notable changes to keyless-agent are listed here. While the version is 0.x, 
 change that breaks the command line, the library API or a file format on disk bumps
 the minor version (0.1 to 0.2) and is listed under "Breaking"; fixes bump the patch.
 
+## 0.2.0 (unreleased)
+
+### Added
+
+- `scan` and `clean` read the session transcripts of every agent that
+  [agent-session-trail](https://github.com/yashgupta-11/agent-session-trail) reads, not only
+  Claude Code and Codex: GitHub Copilot CLI (`~/.copilot/session-state`, with each session
+  folder's snapshots; #17), Gemini CLI, Qwen Code, OpenCode, Kilo, Cline, Roo Code, Continue,
+  Goose, Cursor, Kimi Code, Crush, Pi, OpenHands and Mistral Vibe.
+- Transcripts are found where each agent's own location variable puts them
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` and the others); `TargetOptions.env`
+  sets the environment they are read from.
+- `.env` files an agent wrote are found from the write and edit tool calls of every agent
+  above, database sessions included.
+- Session databases (SQLite) are listed and skipped as binary; the scan summary says how
+  many of the skipped files they are. `clean` still rewrites UTF-8 text files only.
+
+### Changed
+
+- One runtime dependency: `agent-session-trail` (same maintainer, no dependencies of its
+  own). It finds the transcripts and reads the tool calls.
+- Codex: a patch counts as a write only inside a tool call; patch text quoted in a message
+  or a tool's output no longer adds a file.
+
+### Breaking (library API)
+
+- `TranscriptSource.discover(home, env?)` may return entries (`{ path, agent, session? }`)
+  as well as paths, and `writtenPaths(file, entry?)` takes the entry. Sources that return
+  paths keep working. `defaultSources` is now one source over every agent (`allAgents`);
+  `claudeCode` and `codex` remain, built on the library.
+
 ## 0.1.1 (2026-12-05)
 
 ### Added
