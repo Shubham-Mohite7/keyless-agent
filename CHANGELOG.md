@@ -4,6 +4,12 @@ All notable changes to keyless-agent are listed here. While the version is 0.x, 
 change that breaks the command line, the library API or a file format on disk bumps
 the minor version (0.1 to 0.2) and is listed under "Breaking"; fixes bump the patch.
 
+## Unreleased
+
+### Fixed
+
+- `keyless-agent check` with a malformed URL now exits 64 with the input URL and an example instead of a raw `Invalid URL` error, and `keyless-agent restore` with an unknown backup ID now exits 1 with a clear message instead of an `ENOENT` stack. Contributed by Shubham-Mohite7 (#19, issue #15).
+
 ## 0.2.0 (2026-12-14)
 
 ### Added
