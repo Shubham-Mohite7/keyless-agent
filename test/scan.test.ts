@@ -10,7 +10,7 @@ import { scanTargets, summarize } from '../src/scan/scanner.ts';
 import { cleanFiles, restoreBackup } from '../src/scan/clean.ts';
 import { claudeCode, codex, type TranscriptEntry } from '../src/scan/transcripts.ts';
 import { Vault } from '../src/vault/store.ts';
-import { fakeGithubToken, fakeOpenAiKey, randomAlnum, tempDir } from './helpers.ts';
+import { baseEnv, fakeGithubToken, fakeOpenAiKey, randomAlnum, runCli, tempDir } from './helpers.ts';
 
 test('token patterns and command heuristics find secrets', () => {
   const d = createDetector();
@@ -326,4 +326,89 @@ test('the backup manifest holds keyed hashes, not a plain sha256 of the original
   const restored = restoreBackup(vhome, r.backupId ?? '', backupKey);
   assert.equal(restored[0]?.restored, true);
   assert.equal(fs.readFileSync(f, 'utf8'), original);
+});
+
+test('scan and clean --yes cover Copilot CLI mcp-config.json, mcp-secrets, mcp-oauth-config, and .github/mcp.json', async () => {
+  const root = tempDir('copilot-mcp');
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'project');
+  const vhome = path.join(root, 'vault');
+  fs.mkdirSync(path.join(home, '.copilot', 'mcp-secrets'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.copilot', 'mcp-oauth-config'), { recursive: true });
+  fs.mkdirSync(path.join(project, '.github'), { recursive: true });
+
+  const env = baseEnv(vhome, { HOME: home, KEYLESS_AGENT_USER_HOME: home });
+  assert.equal((await runCli(['init'], env)).code, 0);
+  const vaultValue = `vlt-${randomAlnum(32)}`;
+  assert.equal((await runCli(['secret', 'add', 'MCP_VAULT_SECRET', '--host', 'api.example.com'], env, `${vaultValue}\n`)).code, 0);
+  const secretsList = JSON.parse((await runCli(['secret', 'list', '--json'], env)).stdout) as { name: string; placeholder: string }[];
+  const placeholder = secretsList.find((s) => s.name === 'MCP_VAULT_SECRET')?.placeholder ?? '';
+  assert.ok(placeholder.length > 0);
+
+  const fakeKey = fakeOpenAiKey();
+  const mcpConfigPath = path.join(home, '.copilot', 'mcp-config.json');
+  const mcpConfigBefore = [
+    '{',
+    '  "mcpServers": {',
+    '    "demo": {',
+    '      "command": "npx",',
+    '      "args": ["-y", "demo-mcp"],',
+    '      "env": {',
+    `        "OPENAI_API_KEY": "${fakeKey}",`,
+    `        "CUSTOM_TOKEN": "${vaultValue}"`,
+    '      }',
+    '    }',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  fs.writeFileSync(mcpConfigPath, mcpConfigBefore);
+
+  const secretStoreKey = fakeGithubToken();
+  const mcpSecretPath = path.join(home, '.copilot', 'mcp-secrets', 'server.json');
+  fs.writeFileSync(mcpSecretPath, JSON.stringify({ token: secretStoreKey }));
+
+  const oauthKey = fakeGithubToken();
+  const oauthPath = path.join(home, '.copilot', 'mcp-oauth-config', 'oauth.json');
+  fs.writeFileSync(oauthPath, JSON.stringify({ access_token: oauthKey }));
+
+  const projectMcpKey = fakeOpenAiKey();
+  const projectMcpPath = path.join(project, '.github', 'mcp.json');
+  fs.writeFileSync(projectMcpPath, JSON.stringify({ servers: { remote: { headers: { Authorization: `Bearer ${projectMcpKey}` } } } }));
+
+  const scanRes = await runCli(['scan', '--root', project, '--json'], env);
+  assert.equal(scanRes.code, 2, scanRes.stderr);
+  const scanJson = JSON.parse(scanRes.stdout) as {
+    files: { path: string; kind: string; findings: { rule: string; vault?: string }[] }[];
+  };
+  const byPath = new Map(scanJson.files.map((f) => [f.path, f]));
+
+  const cfgHit = byPath.get(mcpConfigPath);
+  assert.ok(cfgHit, 'mcp-config.json should be scanned');
+  assert.equal(cfgHit.kind, 'config');
+  assert.ok(cfgHit.findings.some((f) => f.rule === 'openai-key'), 'fake key in mcp-config.json');
+  assert.ok(cfgHit.findings.some((f) => f.vault === 'MCP_VAULT_SECRET'), 'vault value in mcp-config.json');
+
+  assert.ok(byPath.get(mcpSecretPath)?.findings.some((f) => f.rule === 'github-token'), 'mcp-secrets file should be scanned');
+  assert.ok(byPath.get(oauthPath)?.findings.some((f) => f.rule === 'github-token'), 'mcp-oauth-config file should be scanned');
+  assert.ok(byPath.get(projectMcpPath)?.findings.some((f) => f.rule === 'openai-key'), '.github/mcp.json should be scanned');
+
+  const cleanRes = await runCli(['clean', '--root', project, '--include-active', '--yes'], env);
+  assert.equal(cleanRes.code, 0, cleanRes.stderr);
+
+  const mcpConfigAfter = fs.readFileSync(mcpConfigPath, 'utf8');
+  assert.ok(!mcpConfigAfter.includes(fakeKey));
+  assert.ok(!mcpConfigAfter.includes(vaultValue));
+  assert.ok(mcpConfigAfter.includes(placeholder));
+  // Every other byte of mcp-config.json stays identical.
+  const withoutSecrets = mcpConfigBefore.replace(fakeKey, 'REPLACED').replace(vaultValue, placeholder);
+  const redactedAfter = mcpConfigAfter.replace(/keyless-redacted-[0-9a-f]+/, 'REPLACED');
+  assert.equal(redactedAfter, withoutSecrets);
+
+  assert.ok(!fs.readFileSync(mcpSecretPath, 'utf8').includes(secretStoreKey));
+  assert.ok(!fs.readFileSync(oauthPath, 'utf8').includes(oauthKey));
+  assert.ok(!fs.readFileSync(projectMcpPath, 'utf8').includes(projectMcpKey));
+
+  const rescan = await runCli(['scan', '--root', project, '--json'], env);
+  assert.equal(rescan.code, 0, rescan.stdout + rescan.stderr);
 });

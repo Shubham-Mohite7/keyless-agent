@@ -6,6 +6,10 @@ the minor version (0.1 to 0.2) and is listed under "Breaking"; fixes bump the pa
 
 ## Unreleased
 
+### Added
+
+- `scan` and `clean` now cover GitHub Copilot CLI MCP config (`~/.copilot/mcp-config.json`), plain-file MCP secret/OAuth stores (`~/.copilot/mcp-secrets/**`, `~/.copilot/mcp-oauth-config/**`), and project `.github/mcp.json` (issue #16).
+
 ### Fixed
 
 - `keyless-agent check` with a malformed URL now exits 64 with the input URL and an example instead of a raw `Invalid URL` error, and `keyless-agent restore` with an unknown backup ID now exits 1 with a clear message instead of an `ENOENT` stack. Contributed by Shubham-Mohite7 (#19, issue #15).

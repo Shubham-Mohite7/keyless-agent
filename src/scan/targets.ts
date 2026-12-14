@@ -61,6 +61,8 @@ export const HOME_LOCATIONS: LeakLocation[] = [
   { id: 'claude-code.debug', agent: 'claude-code', kind: 'log', why: 'Claude Code debug logs', paths: ['.claude/debug/**'], match: /\.txt$/ },
   { id: 'claude-desktop.config', agent: 'claude-desktop', kind: 'config', why: 'Claude Desktop MCP servers', paths: ['Library/Application Support/Claude/claude_desktop_config.json', '.config/Claude/claude_desktop_config.json'] },
   { id: 'vscode.user-mcp', agent: 'vscode', kind: 'config', why: 'VS Code MCP servers (user)', paths: ['Library/Application Support/Code/User/mcp.json', '.config/Code/User/mcp.json'] },
+  { id: 'copilot-cli.mcp', agent: 'copilot-cli', kind: 'config', why: 'GitHub Copilot CLI MCP servers', paths: ['.copilot/mcp-config.json'] },
+  { id: 'copilot-cli.mcp-secrets', agent: 'copilot-cli', kind: 'config', why: 'GitHub Copilot CLI plain-file MCP secrets and OAuth data', paths: ['.copilot/mcp-secrets/**', '.copilot/mcp-oauth-config/**'] },
 ];
 
 export const PROJECT_LOCATIONS: LeakLocation[] = [
@@ -72,6 +74,7 @@ export const PROJECT_LOCATIONS: LeakLocation[] = [
   { id: 'codex.project-config', agent: 'codex', kind: 'config', why: 'Codex config (project)', paths: ['.codex/config.toml'] },
   { id: 'agents.instructions', agent: 'any', kind: 'other', why: 'agent instruction files', paths: ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'GEMINI.md'] },
   { id: 'claude-code.agent-memory', agent: 'claude-code', kind: 'other', why: 'Claude Code agent memory (project)', paths: ['.claude/agent-memory/**'] },
+  { id: 'copilot-cli.project-mcp', agent: 'copilot-cli', kind: 'config', why: 'GitHub Copilot CLI MCP servers (project)', paths: ['.github/mcp.json'] },
 ];
 
 /** Finds project folders agents have worked in, from a user home. */
