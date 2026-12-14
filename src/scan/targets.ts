@@ -61,6 +61,7 @@ export const HOME_LOCATIONS: LeakLocation[] = [
   { id: 'claude-code.debug', agent: 'claude-code', kind: 'log', why: 'Claude Code debug logs', paths: ['.claude/debug/**'], match: /\.txt$/ },
   { id: 'claude-desktop.config', agent: 'claude-desktop', kind: 'config', why: 'Claude Desktop MCP servers', paths: ['Library/Application Support/Claude/claude_desktop_config.json', '.config/Claude/claude_desktop_config.json'] },
   { id: 'vscode.user-mcp', agent: 'vscode', kind: 'config', why: 'VS Code MCP servers (user)', paths: ['Library/Application Support/Code/User/mcp.json', '.config/Code/User/mcp.json'] },
+  { id: 'copilot-cli.permissions', agent: 'copilot-cli', kind: 'settings', why: 'GitHub Copilot CLI saved permissions', paths: ['.copilot/permissions-config.json'] },
 ];
 
 export const PROJECT_LOCATIONS: LeakLocation[] = [

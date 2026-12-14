@@ -10,7 +10,7 @@ import { scanTargets, summarize } from '../src/scan/scanner.ts';
 import { cleanFiles, restoreBackup } from '../src/scan/clean.ts';
 import { claudeCode, codex, type TranscriptEntry } from '../src/scan/transcripts.ts';
 import { Vault } from '../src/vault/store.ts';
-import { fakeGithubToken, fakeOpenAiKey, randomAlnum, tempDir } from './helpers.ts';
+import { baseEnv, fakeGithubToken, fakeOpenAiKey, randomAlnum, runCli, tempDir } from './helpers.ts';
 
 test('token patterns and command heuristics find secrets', () => {
   const d = createDetector();
@@ -326,4 +326,40 @@ test('the backup manifest holds keyed hashes, not a plain sha256 of the original
   const restored = restoreBackup(vhome, r.backupId ?? '', backupKey);
   assert.equal(restored[0]?.restored, true);
   assert.equal(fs.readFileSync(f, 'utf8'), original);
+});
+
+test('scan finds a leaked key in ~/.copilot/permissions-config.json and clean --yes replaces it while keeping valid JSON', async () => {
+  const root = tempDir('copilot-perms');
+  const home = path.join(root, 'home');
+  const vhome = path.join(root, 'vault');
+  fs.mkdirSync(path.join(home, '.copilot'), { recursive: true });
+  const key = fakeOpenAiKey();
+  const permsFile = path.join(home, '.copilot', 'permissions-config.json');
+  const data = {
+    '/work/demo': {
+      allowedTools: [`shell(curl -H "Authorization: Bearer ${key}" https://api.example.com/v1)`],
+    },
+  };
+  fs.writeFileSync(permsFile, JSON.stringify(data, null, 2) + '\n');
+
+  const env = baseEnv(vhome, { HOME: home, KEYLESS_AGENT_USER_HOME: home });
+  assert.equal((await runCli(['init'], env)).code, 0);
+
+  const scanRes = await runCli(['scan', '--json'], env);
+  assert.equal(scanRes.code, 2, scanRes.stderr);
+  const scanJson = JSON.parse(scanRes.stdout) as { files: { path: string; kind: string; findings: { rule: string }[] }[] };
+  const hit = scanJson.files.find((f) => f.path === permsFile);
+  assert.ok(hit, `expected ${permsFile} in scan findings`);
+  assert.equal(hit.kind, 'settings');
+  assert.ok(hit.findings.length > 0);
+
+  const cleanRes = await runCli(['clean', '--include-active', '--yes'], env);
+  assert.equal(cleanRes.code, 0, cleanRes.stderr);
+  const cleanedRaw = fs.readFileSync(permsFile, 'utf8');
+  assert.ok(!cleanedRaw.includes(key), 'cleaned permissions-config.json must not hold the key');
+  const parsed = JSON.parse(cleanedRaw) as typeof data;
+  assert.equal(typeof parsed['/work/demo']?.allowedTools[0], 'string');
+
+  const rescan = await runCli(['scan', '--json'], env);
+  assert.equal(rescan.code, 0, rescan.stdout + rescan.stderr);
 });
